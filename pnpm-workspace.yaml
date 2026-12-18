@@ -24,5 +24,7 @@ overrides:
   "js-yaml@4": "^4.3.2"
   "nanoid@3": "^3.3.18"
   "undici@7": "^7.29.0"
-  # vite 8.1.5 以下の high（GHSA-587h-7wmj-h5pm）対応。lockfile 更新だけでは 8.1.5 に留まるため。
-  "vite@8": "^8.1.6"
+  # vite 8.1.5 以下の high（GHSA-587h-7wmj-h5pm）と 8.1.6 以下の critical（GHSA-p4f5-76q4-ffq7）対応。
+  # lockfile 更新だけでは修正前の版に留まるため。vitest / @vitejs/plugin-react は vite を
+  # "^6 || ^7 || ^8" のような範囲で要求し "vite@8" セレクタに一致しないので、名前だけで指定する。
+  vite: "^8.1.7"
