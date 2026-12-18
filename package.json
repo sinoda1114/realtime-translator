@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@heroui/react": "3.2.2",
-    "@heroui/styles": "3.2.2",
+    "@heroui/styles": "3.2.9",
     "@libsql/client": "0.17.4",
     "drizzle-orm": "0.45.2",
     "next": "16.4.5",
