@@ -29,7 +29,7 @@ export const createUtteranceSchema = z
     path: ["endedOffsetMs"],
   });
 
-export const listConversationsQuerySchema = z.object({
+export const deviceIdHeaderSchema = z.object({
   deviceId: deviceIdSchema,
 });
 

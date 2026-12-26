@@ -155,6 +155,25 @@ describe("SilenceDetector", () => {
       expect(onFinalize).toHaveBeenCalledTimes(2);
     });
 
+    test("speech that starts late in an idle window still gets the full cap", () => {
+      const onFinalize = vi.fn();
+      const detector = new SilenceDetector({
+        startThreshold: START_THRESHOLD,
+        stopThreshold: STOP_THRESHOLD,
+        silenceDurationMs: SILENCE_DURATION_MS,
+        maxUtteranceMs: 5000,
+        onFinalize,
+      });
+
+      detector.update(0.001, 0);
+      detector.update(0.1, 4500); // speech starts
+      detector.update(0.1, 9000);
+      expect(onFinalize).not.toHaveBeenCalled();
+
+      detector.update(0.1, 9500);
+      expect(onFinalize).toHaveBeenCalledExactlyOnceWith("cap");
+    });
+
     // Threshold detection remains the preferred boundary — the cap must not
     // pre-empt a real pause that arrives first.
     test("normal silence detection still wins when it fires before the cap", () => {

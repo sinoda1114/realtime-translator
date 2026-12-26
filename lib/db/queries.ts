@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "./client";
 import { conversations, devices, utterances } from "./schema";
 import { hashDeviceId } from "@/lib/security/device-hash";
@@ -28,25 +28,17 @@ export async function getOrCreateDevice(
   rawDeviceId: string,
   now: number,
 ): Promise<string> {
-  const deviceHash = hashDeviceId(rawDeviceId);
-
-  const existing = await db.query.devices.findFirst({
-    where: eq(devices.deviceHash, deviceHash),
-  });
-
-  if (existing) {
-    await db.update(devices).set({ lastSeenAt: now }).where(eq(devices.id, existing.id));
-    return existing.id;
-  }
-
-  const id = randomUUID();
-  await db.insert(devices).values({
-    id,
-    deviceHash,
-    createdAt: now,
-    lastSeenAt: now,
-  });
-  return id;
+  const [device] = await db
+    .insert(devices)
+    .values({
+      id: randomUUID(),
+      deviceHash: hashDeviceId(rawDeviceId),
+      createdAt: now,
+      lastSeenAt: now,
+    })
+    .onConflictDoUpdate({ target: devices.deviceHash, set: { lastSeenAt: now } })
+    .returning({ id: devices.id });
+  return device.id;
 }
 
 export interface CreateConversationInput {
@@ -137,38 +129,30 @@ export async function listConversations(
   db: Database,
   deviceRowId: string,
 ): Promise<ConversationSummary[]> {
-  const rows = await db.query.conversations.findMany({
-    where: eq(conversations.deviceId, deviceRowId),
-    orderBy: (row, { desc }) => [desc(row.startedAt)],
-  });
+  const firstUtterance = (column: "source_text" | "translated_text") =>
+    sql<string | null>`(
+      select u.${sql.identifier(column)} from utterances u
+      where u.conversation_id = conversations.id
+      order by u.created_at limit 1
+    )`;
 
-  if (rows.length === 0) {
-    return [];
-  }
-
-  const conversationIds = rows.map((row) => row.id);
-  const allUtterances = await db.query.utterances.findMany({
-    where: inArray(utterances.conversationId, conversationIds),
-    orderBy: (row, { asc }) => [asc(row.createdAt)],
-  });
-
-  const byConversation = new Map<string, Utterance[]>();
-  for (const utterance of allUtterances) {
-    const list = byConversation.get(utterance.conversationId) ?? [];
-    list.push(utterance);
-    byConversation.set(utterance.conversationId, list);
-  }
-
-  return rows.map((row) => {
-    const list = byConversation.get(row.id) ?? [];
-    const first = list[0];
-    return {
-      ...row,
-      utteranceCount: list.length,
-      firstSourceText: first?.sourceText ?? null,
-      firstTranslatedText: first?.translatedText ?? null,
-    };
-  });
+  return db
+    .select({
+      id: conversations.id,
+      deviceId: conversations.deviceId,
+      mode: conversations.mode,
+      startedAt: conversations.startedAt,
+      endedAt: conversations.endedAt,
+      createdAt: conversations.createdAt,
+      utteranceCount: sql<number>`(
+        select count(*) from utterances u where u.conversation_id = conversations.id
+      )`,
+      firstSourceText: firstUtterance("source_text"),
+      firstTranslatedText: firstUtterance("translated_text"),
+    })
+    .from(conversations)
+    .where(eq(conversations.deviceId, deviceRowId))
+    .orderBy(desc(conversations.startedAt));
 }
 
 export async function getConversation(
@@ -205,8 +189,10 @@ export async function deleteConversation(
     return false;
   }
 
-  await db.delete(utterances).where(eq(utterances.conversationId, conversationId));
-  await db.delete(conversations).where(eq(conversations.id, conversationId));
+  await db.batch([
+    db.delete(utterances).where(eq(utterances.conversationId, conversationId)),
+    db.delete(conversations).where(eq(conversations.id, conversationId)),
+  ]);
   return true;
 }
 
@@ -214,17 +200,17 @@ export async function deleteAllConversationsForDevice(
   db: Database,
   deviceRowId: string,
 ): Promise<number> {
-  const rows = await db.query.conversations.findMany({
-    where: eq(conversations.deviceId, deviceRowId),
-    columns: { id: true },
-  });
+  const ownConversationIds = db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(eq(conversations.deviceId, deviceRowId));
 
-  const ids = rows.map((row) => row.id);
-  if (ids.length === 0) {
-    return 0;
-  }
-
-  await db.delete(utterances).where(inArray(utterances.conversationId, ids));
-  await db.delete(conversations).where(inArray(conversations.id, ids));
-  return ids.length;
+  const [, deleted] = await db.batch([
+    db.delete(utterances).where(inArray(utterances.conversationId, ownConversationIds)),
+    db
+      .delete(conversations)
+      .where(eq(conversations.deviceId, deviceRowId))
+      .returning({ id: conversations.id }),
+  ]);
+  return deleted.length;
 }

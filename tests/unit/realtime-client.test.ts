@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { RealtimeTranslationClient } from "@/lib/openai/realtime-client";
 import type { TranslationClientCallbacks } from "@/types/translation";
 
@@ -248,6 +248,69 @@ describe("RealtimeTranslationClient", () => {
 
       expect(callbacks.onStateChange).not.toHaveBeenCalledWith("connected");
       expect(internal.openConnection).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("connection drops", () => {
+    let peer: { connectionState: string; onconnectionstatechange?: () => void };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubGlobal(
+        "RTCPeerConnection",
+        class {
+          connectionState = "connected";
+          onconnectionstatechange?: () => void;
+          constructor() {
+            // eslint-disable-next-line @typescript-eslint/no-this-alias
+            peer = this;
+          }
+          createDataChannel = () => ({ close: () => {} });
+          createOffer = async () => ({ sdp: "offer" });
+          setLocalDescription = async () => {};
+          setRemoteDescription = async () => {};
+          close = () => {};
+        },
+      );
+      vi.stubGlobal("fetch", async () => new Response("answer"));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    async function connect() {
+      const callbacks = createCallbacks();
+      const stream = { getAudioTracks: () => [] } as unknown as MediaStream;
+      await new RealtimeTranslationClient(callbacks).connect({ clientSecret: "ek", stream, targetLanguage: "en" });
+      return callbacks;
+    }
+
+    function setPeerState(state: string) {
+      peer.connectionState = state;
+      peer.onconnectionstatechange?.();
+    }
+
+    test("a drop that recovers does not end the session", async () => {
+      const callbacks = await connect();
+      setPeerState("disconnected");
+      vi.advanceTimersByTime(4_000);
+      setPeerState("connected");
+      vi.advanceTimersByTime(60_000);
+
+      expect(callbacks.onStateChange).not.toHaveBeenCalledWith("disconnected");
+    });
+
+    test("a drop that lasts, or a failed connection, ends the session", async () => {
+      const dropped = await connect();
+      setPeerState("disconnected");
+      vi.advanceTimersByTime(5_000);
+      expect(dropped.onStateChange).toHaveBeenCalledWith("disconnected");
+
+      const failed = await connect();
+      setPeerState("failed");
+      expect(failed.onStateChange).toHaveBeenCalledWith("disconnected");
     });
   });
 });

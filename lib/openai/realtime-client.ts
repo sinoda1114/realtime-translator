@@ -8,6 +8,8 @@ import type { RealtimeServerEvent } from "./realtime-types";
 import { logger } from "@/lib/logger";
 
 const SDP_ENDPOINT = "https://api.openai.com/v1/realtime/translations/calls";
+// "disconnected" often recovers by itself on a mobile network; "failed" is final.
+const DISCONNECT_GRACE_MS = 5_000;
 
 export class RealtimeTranslationClient implements TranslationClient {
   private readonly callbacks: TranslationClientCallbacks;
@@ -81,8 +83,14 @@ export class RealtimeTranslationClient implements TranslationClient {
       if (this.connectionGeneration !== generation) {
         return; // stale event from a connection already replaced/torn down
       }
-      if (pc.connectionState === "disconnected" || pc.connectionState === "failed") {
+      if (pc.connectionState === "failed") {
         this.callbacks.onStateChange("disconnected");
+      } else if (pc.connectionState === "disconnected") {
+        setTimeout(() => {
+          if (this.connectionGeneration === generation && pc.connectionState === "disconnected") {
+            this.callbacks.onStateChange("disconnected");
+          }
+        }, DISCONNECT_GRACE_MS);
       }
     };
 

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { calculateRms } from "@/lib/audio/rms";
-import { SilenceDetector } from "@/lib/audio/silence-detector";
+import { SilenceDetector, type FinalizeReason } from "@/lib/audio/silence-detector";
 import {
   calibrateThresholds,
   CALIBRATION_DURATION_MS,
@@ -25,7 +25,7 @@ const MAX_UTTERANCE_MS = 5000;
 export interface UseSilenceDetectorOptions {
   silenceDurationMs: number;
   onSpeechStart?: () => void;
-  onFinalize: () => void;
+  onFinalize: (reason: FinalizeReason) => void;
   onError?: (message: string) => void;
 }
 
@@ -104,9 +104,9 @@ export function useSilenceDetector(options: UseSilenceDetectorOptions): UseSilen
           setIsSpeaking(true);
           optionsRef.current.onSpeechStart?.();
         },
-        onFinalize: () => {
+        onFinalize: (reason) => {
           setIsSpeaking(false);
-          optionsRef.current.onFinalize();
+          optionsRef.current.onFinalize(reason);
         },
       });
       calibrationSamplesRef.current = [];

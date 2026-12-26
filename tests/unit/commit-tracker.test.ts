@@ -163,6 +163,18 @@ describe("TranscriptionCommitTracker", () => {
     await expect(secondCommit).resolves.toEqual({ transcript: "second", source: "fallback" });
   });
 
+  test("a rejected commit settles at once and does not take the next commit's transcript", async () => {
+    const tracker = new TranscriptionCommitTracker({ commitTimeoutMs: 10_000 });
+    const rejected = tracker.commit();
+    tracker.noteCommitRejected();
+    await expect(rejected).resolves.toEqual({ transcript: "", source: "fallback" });
+
+    const next = tracker.commit();
+    tracker.noteCommitted("item-2");
+    tracker.resolveCompleted("item-2", "next");
+    await expect(next).resolves.toEqual({ transcript: "next", source: "completed" });
+  });
+
   test("flushAll resolves every pending commit with its item's accumulated text", async () => {
     const tracker = new TranscriptionCommitTracker({ commitTimeoutMs: 10_000 });
     tracker.appendDelta("item-1", "one");

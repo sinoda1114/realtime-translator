@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getDb } from "@/lib/db/client";
 import { ApiError } from "@/lib/api/errors";
 import { jsonError, jsonSuccess } from "@/lib/api/responses";
-import { createConversationSchema, listConversationsQuerySchema } from "@/lib/api/validation";
+import { createConversationSchema, deviceIdHeaderSchema } from "@/lib/api/validation";
 import {
   createConversation,
   deleteAllConversationsForDevice,
@@ -61,8 +61,8 @@ export async function GET(request: NextRequest) {
       throw new ApiError("DB_UNAVAILABLE", "データベースが設定されていません");
     }
 
-    const parsed = listConversationsQuerySchema.safeParse({
-      deviceId: request.nextUrl.searchParams.get("deviceId"),
+    const parsed = deviceIdHeaderSchema.safeParse({
+      deviceId: request.headers.get("x-device-id"),
     });
     if (!parsed.success) {
       throw new ApiError("INVALID_REQUEST", "入力内容が不正です");

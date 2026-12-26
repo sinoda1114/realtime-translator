@@ -15,14 +15,14 @@ Claude Code / Codex / Cursor 共通の入口です。運用ルールの詳細は
 - 検証は AI 自身が実行して PASS / FAIL を示す。ユーザーをテスターにしない。
 - lockfile をコミットし、依存は lockfile どおりに入れる（`npm ci` / `pnpm install --frozen-lockfile` / `uv sync --frozen` 等）。秘密情報をログ・出力・コミットに出さない。
 
-## このプロジェクト固有の値（TODO: 埋める）
+## このプロジェクト固有の値
 
 | 項目 | 値 |
 |---|---|
-| 目的 | |
-| 技術スタック | |
-| デプロイ先 / 本番 URL | |
-| タスク管理（Project 板） | |
+| 目的 | 対面の日本語話者と英語話者が、1台のスマートフォンで字幕翻訳を見る Web アプリ |
+| 技術スタック | Next.js（App Router）/ TypeScript / pnpm / Turso + Drizzle / OpenAI Realtime API |
+| デプロイ先 / 本番 URL | Vercel（main へのマージ = 本番）/ https://realtime-translator-psi.vercel.app |
+| タスク管理 | GitHub Issue |
 
 ## テストの絞り込み実行（Vitest）
 

@@ -1,5 +1,8 @@
 export type SilenceDetectorState = "listening" | "speaking" | "silence_pending";
 
+/** "cap" means the audio is still running: the utterance was cut, not ended. */
+export type FinalizeReason = "silence" | "cap" | "flush";
+
 export interface SilenceDetectorOptions {
   startThreshold: number;
   stopThreshold: number;
@@ -23,7 +26,7 @@ export interface SilenceDetectorOptions {
    */
   maxUtteranceMs?: number;
   onSpeechStart?: () => void;
-  onFinalize?: () => void;
+  onFinalize?: (reason: FinalizeReason) => void;
 }
 
 export class SilenceDetector {
@@ -62,13 +65,15 @@ export class SilenceDetector {
 
     const { maxUtteranceMs } = this.options;
     if (maxUtteranceMs !== undefined && nowMs - this.accumulatingSinceMs >= maxUtteranceMs) {
-      this.finalize();
+      this.finalize("cap");
       return;
     }
 
     if (this.state === "listening") {
       if (rms >= this.startThreshold) {
         this.state = "speaking";
+        // Speech gets the full window, not what an idle room left of it.
+        this.accumulatingSinceMs = nowMs;
         this.options.onSpeechStart?.();
       }
       return;
@@ -90,7 +95,7 @@ export class SilenceDetector {
     }
 
     if (this.silenceSinceMs !== null && nowMs - this.silenceSinceMs >= this.options.silenceDurationMs) {
-      this.finalize();
+      this.finalize("silence");
     }
   }
 
@@ -102,7 +107,7 @@ export class SilenceDetector {
    * silently discard it.
    */
   flush(): void {
-    this.finalize();
+    this.finalize("flush");
   }
 
   reset(): void {
@@ -111,12 +116,12 @@ export class SilenceDetector {
     this.accumulatingSinceMs = null;
   }
 
-  private finalize(): void {
+  private finalize(reason: FinalizeReason): void {
     this.state = "listening";
     this.silenceSinceMs = null;
     // Restarts the cap's clock, so the next window is measured from here
     // rather than from the start of the session.
     this.accumulatingSinceMs = null;
-    this.options.onFinalize?.();
+    this.options.onFinalize?.(reason);
   }
 }

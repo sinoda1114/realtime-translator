@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { getDb } from "@/lib/db/client";
 import { ApiError } from "@/lib/api/errors";
 import { jsonError, jsonSuccess } from "@/lib/api/responses";
-import { endConversationSchema, listConversationsQuerySchema } from "@/lib/api/validation";
+import { endConversationSchema, deviceIdHeaderSchema } from "@/lib/api/validation";
 import { deleteConversation, endConversation, findDeviceRowId, getConversation } from "@/lib/db/queries";
 import { isTursoConfigured } from "@/lib/env";
 import { getClientKey } from "@/lib/security/client-key";
@@ -22,8 +22,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const { conversationId } = await params;
-    const parsed = listConversationsQuerySchema.safeParse({
-      deviceId: request.nextUrl.searchParams.get("deviceId"),
+    const parsed = deviceIdHeaderSchema.safeParse({
+      deviceId: request.headers.get("x-device-id"),
     });
     if (!parsed.success) {
       throw new ApiError("INVALID_REQUEST", "入力内容が不正です");

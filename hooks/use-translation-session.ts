@@ -22,6 +22,7 @@ import {
 } from "@/lib/translation/transcript-buffer";
 import { clientEnv } from "@/lib/env";
 import { logger } from "@/lib/logger";
+import type { FinalizeReason } from "@/lib/audio/silence-detector";
 import { useDeviceId } from "@/hooks/use-device-id";
 import { useMicrophone } from "@/hooks/use-microphone";
 import { useSilenceDetector } from "@/hooks/use-silence-detector";
@@ -92,6 +93,16 @@ async function postJson(url: string, body: unknown, extraHeaders?: Record<string
   return response.json();
 }
 
+// Best effort: the end time only affects how the history shows the session.
+function endConversation(conversationId: string, deviceId: string): Promise<unknown> {
+  return fetch(`/api/conversations/${conversationId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "x-device-id": deviceId },
+    body: JSON.stringify({ endedAt: Date.now() }),
+    keepalive: true, // also sent while the page is being left
+  }).catch(() => {});
+}
+
 export function useTranslationSession(
   options: UseTranslationSessionOptions = {},
 ): UseTranslationSessionResult {
@@ -155,6 +166,9 @@ export function useTranslationSession(
   // elapsed_ms comparison is an additional, best-effort check layered on
   // top only when timing data is actually available on both sides.
   const hasSourceDeltaRef = useRef(false);
+  // start() can still be waiting for the microphone or a token when the page
+  // is left; it must not open a session that nothing on screen can stop.
+  const isUnmountedRef = useRef(false);
   // Set synchronously the moment stop() begins, before any await. The
   // "stopping" session state can't serve this purpose: setState is async, so
   // stateRef still holds the previous value during the same tick that stop()
@@ -193,12 +207,22 @@ export function useTranslationSession(
 
   const targetLanguage = getTargetLanguage(sourceLanguage);
 
-  const handleFinalizeV1 = useCallback(() => {
+  const closeConversation = useCallback(() => {
+    const conversationId = conversationIdRef.current;
+    conversationIdRef.current = null;
+    if (conversationId && deviceIdRef.current) {
+      void endConversation(conversationId, deviceIdRef.current);
+    }
+  }, []);
+
+  const handleFinalizeV1 = useCallback((reason: FinalizeReason) => {
     const snapshot = snapshotTranscriptBuffer(bufferRef.current);
     const utteranceStartedAt = utteranceStartedAtRef.current;
     reset();
     utteranceStartedAtRef.current = null;
-    acceptDeltasRef.current = false;
+    // After a cap the speaker is still talking, and on a device whose volume
+    // never registers as speech nothing would open the gate again.
+    acceptDeltasRef.current = reason === "cap";
     lastSourceElapsedMsRef.current = null;
     hasSourceDeltaRef.current = false;
 
@@ -275,6 +299,9 @@ export function useTranslationSession(
     }
     logger.info("v2_finalize.started", {});
 
+    // Captured now: on stop, the last translation arrives after the session
+    // has already let go of its conversation.
+    const conversationId = conversationIdRef.current;
     const utteranceStartedAt = utteranceStartedAtRef.current;
     utteranceStartedAtRef.current = null;
     reset();
@@ -292,7 +319,6 @@ export function useTranslationSession(
       appendCompleted: (utterance) =>
         setCompletedUtterances((current) => appendCompletedUtterance(current, utterance)),
       saveUtterance: async ({ sourceLanguage: savedSourceLang, targetLanguage: savedTargetLang, sourceText, translatedText }) => {
-        const conversationId = conversationIdRef.current;
         const currentDeviceId = deviceIdRef.current;
         if (!conversationId || !currentDeviceId) {
           return;
@@ -331,7 +357,8 @@ export function useTranslationSession(
         if (phase === "finalizing") {
           setState((current) => (current === "speaking" ? "finalizing" : current));
         } else if (phase === "saving") {
-          setState("saving");
+          // Only from a live session: a late save must not revive a stopped one.
+          setState((current) => (current === "listening" || current === "finalizing" ? "saving" : current));
         } else {
           setState((current) => (current === "saving" || current === "finalizing" ? "listening" : current));
         }
@@ -345,12 +372,12 @@ export function useTranslationSession(
   // (capability check, not an engine-option check — MockTranslationClient
   // never implements commitUtterance, so mock mode always takes the v1 path
   // below regardless of the translationEngine setting).
-  const handleFinalize = useCallback(() => {
+  const handleFinalize = useCallback((reason: FinalizeReason) => {
     if (clientRef.current?.commitUtterance) {
       void handleFinalizeV2();
       return;
     }
-    handleFinalizeV1();
+    handleFinalizeV1(reason);
   }, [handleFinalizeV1, handleFinalizeV2]);
 
   const silenceDetector = useSilenceDetector({
@@ -370,8 +397,11 @@ export function useTranslationSession(
 
   const teardown = useCallback(async () => {
     silenceDetector.stop();
-    await clientRef.current?.close();
+    // Cleared first: close() reports "disconnected" synchronously, and the
+    // handler would otherwise treat it as a dropped connection.
+    const client = clientRef.current;
     clientRef.current = null;
+    await client?.close();
     releaseMicrophone();
   }, [releaseMicrophone, silenceDetector]);
 
@@ -406,6 +436,10 @@ export function useTranslationSession(
     } catch (error: unknown) {
       setErrorMessage(t(uiLanguageRef.current, mapPermissionError(error)));
       setState("error");
+      return;
+    }
+    if (isUnmountedRef.current) {
+      releaseMicrophone();
       return;
     }
 
@@ -443,6 +477,12 @@ export function useTranslationSession(
         releaseMicrophone();
         return;
       }
+    }
+
+    if (isUnmountedRef.current) {
+      closeConversation();
+      releaseMicrophone();
+      return;
     }
 
     setIsMockSession(useMockClient);
@@ -510,7 +550,7 @@ export function useTranslationSession(
           // client is retrying with a fresh token before giving up. Distinct
           // from "disconnected", which is the final, no-more-retries state.
           setState("reconnecting");
-        } else if (connectionState === "disconnected" && !isStoppingRef.current) {
+        } else if (connectionState === "disconnected" && !isStoppingRef.current && clientRef.current) {
           // Guarded on isStoppingRef, NOT on stateRef.current !== "stopping":
           // stop() does setState("stopping") and then immediately awaits
           // teardown(), which closes the client and synchronously emits
@@ -572,6 +612,7 @@ export function useTranslationSession(
     appendSource,
     appendTranslation,
     autoDetect,
+    closeConversation,
     deviceId,
     options.translationEngine,
     releaseMicrophone,
@@ -597,15 +638,7 @@ export function useTranslationSession(
 
     const conversationId = conversationIdRef.current;
     if (conversationId && deviceId) {
-      try {
-        await fetch(`/api/conversations/${conversationId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json", "x-device-id": deviceId },
-          body: JSON.stringify({ endedAt: Date.now() }),
-        });
-      } catch {
-        // best-effort; conversation end timestamp is not critical for MVP
-      }
+      await endConversation(conversationId, deviceId);
     }
     conversationIdRef.current = null;
 
@@ -614,6 +647,9 @@ export function useTranslationSession(
 
   const switchLanguage = useCallback(
     (language: SourceLanguage) => {
+      if (language === sourceLanguageRef.current) {
+        return; // v1 would reconnect, with a new paid session, for nothing
+      }
       setSourceLanguageState(language);
       // Finalize (and save) any in-progress utterance using the current
       // buffer *before* clearing it, per spec: "切り替え前に現在の発話を確定する".
@@ -668,10 +704,19 @@ export function useTranslationSession(
   });
 
   useEffect(() => {
+    if (state === "error") {
+      closeConversation();
+    }
+  }, [state, closeConversation]);
+
+  useEffect(() => {
+    isUnmountedRef.current = false;
     return () => {
+      isUnmountedRef.current = true;
+      closeConversation();
       void teardownRef.current();
     };
-  }, []);
+  }, [closeConversation]);
 
   return {
     state,

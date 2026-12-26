@@ -193,6 +193,7 @@ export class RealtimeTranscriptionClient implements TranslationClient {
       return;
     }
     this.teardownConnection();
+    this.tracker.settlePending();
 
     if (!this.refreshClientSecret || this.reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
       logger.warn("transcription.reconnect_exhausted", { attempt: String(this.reconnectAttempt) });
@@ -352,14 +353,12 @@ export class RealtimeTranscriptionClient implements TranslationClient {
         break;
       case "error": {
         // Committing an empty/too-small buffer is a routine, non-fatal
-        // condition (e.g. the silence detector fired on a near-silent
-        // utterance) — the pending commit's timeout fallback already
-        // resolves it with whatever text was accumulated, so surfacing a
-        // fatal session error here would be misleading. Only escalate
-        // errors that aren't this known/expected shape.
+        // condition (e.g. a language switch right after a finalize), so it
+        // settles that commit instead of ending the session.
         const isEmptyBufferCommit = /buffer (is )?(too small|empty)/i.test(raw);
         if (isEmptyBufferCommit) {
           logger.warn("transcription.empty_buffer_commit", { raw: raw.slice(0, 200) });
+          this.tracker.noteCommitRejected();
           break;
         }
         logger.error("transcription.server_event_error", { raw: raw.slice(0, 200) });

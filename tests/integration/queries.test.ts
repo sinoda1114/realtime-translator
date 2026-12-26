@@ -33,6 +33,15 @@ describe("getOrCreateDevice", () => {
 
     expect(a).not.toBe(b);
   });
+
+  test("simultaneous first requests from one device share a row", async () => {
+    const ids = await Promise.all([
+      getOrCreateDevice(db, "raw-device-1", 1000),
+      getOrCreateDevice(db, "raw-device-1", 1001),
+    ]);
+
+    expect(new Set(ids).size).toBe(1);
+  });
 });
 
 describe("findDeviceRowId", () => {
