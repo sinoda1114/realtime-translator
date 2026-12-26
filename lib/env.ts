@@ -12,6 +12,9 @@ const serverEnvSchema = z.object({
   TURSO_AUTH_TOKEN: optionalString(),
   APP_ENV: z.enum(["development", "test", "production"]).default("development"),
   DEVICE_ID_HASH_SALT: optionalString(),
+  TURNSTILE_SECRET_KEY: optionalString(),
+  KV_REST_API_URL: optionalString(),
+  KV_REST_API_TOKEN: optionalString(),
   // Text model used by the v2 translation engine's server-side /api/translate
   // call. Model naming shifts frequently — verify this id is still current
   // against OpenAI's docs before relying on it in production.
@@ -24,6 +27,7 @@ const clientEnvSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((value) => value === "true"),
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: optionalString(),
 });
 
 function parseServerEnv() {
@@ -33,6 +37,9 @@ function parseServerEnv() {
     TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN,
     APP_ENV: process.env.APP_ENV,
     DEVICE_ID_HASH_SALT: process.env.DEVICE_ID_HASH_SALT,
+    TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY,
+    KV_REST_API_URL: process.env.KV_REST_API_URL,
+    KV_REST_API_TOKEN: process.env.KV_REST_API_TOKEN,
     OPENAI_TRANSLATE_TEXT_MODEL: process.env.OPENAI_TRANSLATE_TEXT_MODEL,
   });
 
@@ -47,6 +54,7 @@ function parseClientEnv() {
   const parsed = clientEnvSchema.safeParse({
     NEXT_PUBLIC_APP_NAME: process.env.NEXT_PUBLIC_APP_NAME,
     NEXT_PUBLIC_ENABLE_MOCK_TRANSLATION: process.env.NEXT_PUBLIC_ENABLE_MOCK_TRANSLATION,
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
   });
 
   if (!parsed.success) {

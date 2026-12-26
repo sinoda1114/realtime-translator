@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiRequestError, guardedPost } from "@/lib/api/guarded-post";
 import { getTargetLanguage } from "@/lib/translation/direction";
 import { formatAutoDetectNotice, t } from "@/lib/i18n/translate";
 import { appendCompletedUtterance } from "@/lib/translation/completed-utterances";
@@ -430,15 +431,16 @@ export function useTranslationSession(
 
     if (!forceMock) {
       try {
-        const tokenResult = (await postJson("/api/realtime/token", {
+        const tokenResult = (await guardedPost("/api/realtime/token", {
           targetLanguage,
           deviceId,
           engine: translationEngine,
         })) as { data: { clientSecret: string | null; mock: boolean } };
         useMockClient = tokenResult.data.mock;
         clientSecret = tokenResult.data.clientSecret ?? "mock";
-      } catch {
-        setErrorMessage(t(uiLanguageRef.current, "翻訳セッションを開始できません"));
+      } catch (error: unknown) {
+        const message = error instanceof ApiRequestError ? error.userMessage : null;
+        setErrorMessage(t(uiLanguageRef.current, message ?? "翻訳セッションを開始できません"));
         setState("error");
         releaseMicrophone();
         return;
@@ -554,7 +556,7 @@ export function useTranslationSession(
     // Either way, the initial clientSecret is single-use for the SDP
     // exchange and can't be reused.
     const refreshClientSecret = async (forTargetLanguage: TargetLanguage): Promise<string> => {
-      const tokenResult = (await postJson("/api/realtime/token", {
+      const tokenResult = (await guardedPost("/api/realtime/token", {
         targetLanguage: forTargetLanguage,
         deviceId,
         engine: translationEngine,

@@ -5,9 +5,8 @@ import { jsonError, jsonSuccess } from "@/lib/api/responses";
 import { isOpenAiConfigured } from "@/lib/env";
 import { createTranslationClientSecret } from "@/lib/openai/client-secret";
 import { createTranscriptionClientSecret } from "@/lib/openai/transcription-secret";
-import { getClientKey } from "@/lib/security/client-key";
 import { hashDeviceId } from "@/lib/security/device-hash";
-import { checkRateLimit } from "@/lib/security/rate-limit";
+import { assertMayUseOpenAi } from "@/lib/security/openai-guard";
 
 const requestSchema = z.object({
   targetLanguage: z.enum(["ja", "en"]),
@@ -18,20 +17,8 @@ const requestSchema = z.object({
   engine: z.enum(["v1", "v2"]).default("v1"),
 });
 
-const RATE_LIMIT = 30;
-const RATE_LIMIT_WINDOW_MS = 60_000;
-
 export async function POST(request: NextRequest) {
   try {
-    const rateLimit = checkRateLimit(
-      `realtime:token:${getClientKey(request)}`,
-      RATE_LIMIT,
-      RATE_LIMIT_WINDOW_MS,
-    );
-    if (!rateLimit.allowed) {
-      throw new ApiError("RATE_LIMITED", "リクエストが多すぎます。しばらくしてから再試行してください");
-    }
-
     const body = await request.json().catch(() => null);
     const parsed = requestSchema.safeParse(body);
     if (!parsed.success) {
@@ -41,6 +28,8 @@ export async function POST(request: NextRequest) {
     if (!isOpenAiConfigured) {
       return jsonSuccess({ clientSecret: null, expiresAt: null, mock: true });
     }
+
+    await assertMayUseOpenAi(request, "token");
 
     const safetyIdentifier = hashDeviceId(parsed.data.deviceId);
 
