@@ -79,15 +79,17 @@ export class RealtimeTranslationClient implements TranslationClient {
       });
     };
 
+    let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
     pc.onconnectionstatechange = () => {
+      clearTimeout(disconnectTimer);
       if (this.connectionGeneration !== generation) {
         return; // stale event from a connection already replaced/torn down
       }
       if (pc.connectionState === "failed") {
         this.callbacks.onStateChange("disconnected");
       } else if (pc.connectionState === "disconnected") {
-        setTimeout(() => {
-          if (this.connectionGeneration === generation && pc.connectionState === "disconnected") {
+        disconnectTimer = setTimeout(() => {
+          if (this.connectionGeneration === generation) {
             this.callbacks.onStateChange("disconnected");
           }
         }, DISCONNECT_GRACE_MS);

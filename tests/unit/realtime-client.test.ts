@@ -297,6 +297,10 @@ describe("RealtimeTranslationClient", () => {
       setPeerState("disconnected");
       vi.advanceTimersByTime(4_000);
       setPeerState("connected");
+      vi.advanceTimersByTime(500);
+      setPeerState("disconnected"); // a second brief drop gets its own 5 seconds
+      vi.advanceTimersByTime(4_000);
+      setPeerState("connected");
       vi.advanceTimersByTime(60_000);
 
       expect(callbacks.onStateChange).not.toHaveBeenCalledWith("disconnected");
