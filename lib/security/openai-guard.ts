@@ -15,8 +15,8 @@ const RATE_LIMIT_TIMEOUT_MS = 3_000;
 const RATE_LIMITS = {
   token: [
     { name: "ip-minute", scope: "network", limiter: Ratelimit.slidingWindow(15, "60 s") },
-    { name: "ip-day", scope: "network", limiter: Ratelimit.fixedWindow(150, "1 d") },
-    { name: "app-day", scope: "app", limiter: Ratelimit.fixedWindow(300, "1 d") },
+    { name: "ip-day", scope: "network", limiter: Ratelimit.fixedWindow(400, "1 d") },
+    { name: "app-day", scope: "app", limiter: Ratelimit.fixedWindow(1_000, "1 d") },
   ],
   translate: [
     { name: "ip-minute", scope: "network", limiter: Ratelimit.slidingWindow(60, "60 s") },

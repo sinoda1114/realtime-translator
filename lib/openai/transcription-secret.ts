@@ -3,7 +3,9 @@ import type { RealtimeTranscriptionSecretResponse } from "./realtime-types";
 
 const CLIENT_SECRET_ENDPOINT = "https://api.openai.com/v1/realtime/client_secrets";
 const TRANSCRIPTION_MODEL = "gpt-realtime-whisper";
-const CLIENT_SECRET_TTL_SECONDS = 600;
+// A secret opens any number of sessions until it expires, so a long lifetime
+// would bypass the per-token rate limits. The client connects right away.
+const CLIENT_SECRET_TTL_SECONDS = 30;
 
 export interface CreateTranscriptionClientSecretInput {
   safetyIdentifier: string;

@@ -163,6 +163,9 @@ export function useTranslationSession(
   // window where the final utterance's commit fails and must not be
   // reported as an error.
   const isStoppingRef = useRef(false);
+  // Aborted when the next session starts, not on stop: the last utterance is
+  // still translated and saved after stop, but must not land in a new session.
+  const sessionAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     bufferRef.current = buffer;
     sourceLanguageRef.current = sourceLanguage;
@@ -280,6 +283,7 @@ export function useTranslationSession(
     utteranceStartedAtRef.current = null;
     reset();
 
+    const signal = sessionAbortRef.current?.signal;
     const finalize = createV2FinalizeHandler({
       commitUtterance: () => client.commitUtterance!(),
       translate: (text, sourceLang, targetLang) =>
@@ -288,6 +292,7 @@ export function useTranslationSession(
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
           deviceId: deviceIdRef.current ?? "",
+          signal,
         }),
       getSourceLanguage: () => sourceLanguageRef.current,
       appendCompleted: (utterance) =>
@@ -371,8 +376,11 @@ export function useTranslationSession(
 
   const teardown = useCallback(async () => {
     silenceDetector.stop();
-    await clientRef.current?.close();
+    // Cleared first: close() reports "disconnected" synchronously, and the
+    // handler would otherwise treat it as a dropped connection.
+    const client = clientRef.current;
     clientRef.current = null;
+    await client?.close();
     releaseMicrophone();
   }, [releaseMicrophone, silenceDetector]);
 
@@ -388,6 +396,8 @@ export function useTranslationSession(
     // Defensively release any client/mic left over from a previous failed
     // attempt (e.g. retrying after an "error" state) before acquiring fresh ones.
     await teardown();
+    sessionAbortRef.current?.abort();
+    sessionAbortRef.current = new AbortController();
 
     setErrorMessage(null);
     setState("requesting_permission");
@@ -512,7 +522,7 @@ export function useTranslationSession(
           // client is retrying with a fresh token before giving up. Distinct
           // from "disconnected", which is the final, no-more-retries state.
           setState("reconnecting");
-        } else if (connectionState === "disconnected" && !isStoppingRef.current) {
+        } else if (connectionState === "disconnected" && !isStoppingRef.current && clientRef.current) {
           // Guarded on isStoppingRef, NOT on stateRef.current !== "stopping":
           // stop() does setState("stopping") and then immediately awaits
           // teardown(), which closes the client and synchronously emits
@@ -553,8 +563,8 @@ export function useTranslationSession(
     // transcription-only). v1 uses it to reconnect with a brand-new session
     // whenever the user switches translation direction (targetLanguage IS
     // the point there — see RealtimeTranslationClient.updateTargetLanguage).
-    // Either way, the initial clientSecret is single-use for the SDP
-    // exchange and can't be reused.
+    // Either way, the initial clientSecret expires within seconds, so a
+    // later connection needs a new one.
     const refreshClientSecret = async (forTargetLanguage: TargetLanguage): Promise<string> => {
       const tokenResult = (await guardedPost("/api/realtime/token", {
         targetLanguage: forTargetLanguage,

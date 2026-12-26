@@ -15,8 +15,9 @@ const GUARD_ENV = {
 
 type Command = (string | number)[];
 
-function stubNetwork(options: { human?: boolean; storeDown?: boolean } = {}) {
+function stubNetwork(options: { human?: boolean; storeDown?: boolean; storeHangs?: boolean } = {}) {
   const openAiCalls: string[] = [];
+  const openAiBodies: unknown[] = [];
   const counts = new Map<string, number>();
   const run = (command: Command) => {
     const keyCount = Number(command[2]);
@@ -35,17 +36,21 @@ function stubNetwork(options: { human?: boolean; storeDown?: boolean } = {}) {
       if (options.storeDown) {
         throw new TypeError("fetch failed");
       }
+      if (options.storeHangs) {
+        return new Promise<Response>(() => {});
+      }
       const body = JSON.parse(String(init?.body)) as Command | Command[];
       return Array.isArray(body[0])
         ? Response.json((body as Command[]).map((command) => ({ result: run(command) })))
         : Response.json({ result: run(body as Command) });
     }
     openAiCalls.push(url);
+    openAiBodies.push(JSON.parse(String(init?.body)));
     return url.endsWith("/responses")
       ? Response.json({ output_text: "Hello" })
       : Response.json({ value: "ek_test", expires_at: 1 });
   });
-  return { openAiCalls };
+  return { openAiCalls, openAiBodies };
 }
 
 function post(path: string, body: unknown, { ip = IP, pass }: { ip?: string; pass?: string } = {}) {
@@ -144,6 +149,14 @@ describe("routes that spend OpenAI credit", () => {
     expect(openAiCalls).toEqual([]);
   });
 
+  test("stay closed when the rate limit store never answers", async () => {
+    const { openAiCalls } = stubNetwork({ storeHangs: true });
+    const { requestToken, passFor } = await loadRoutes();
+
+    expect((await requestToken({ pass: await passFor() })).status).toBe(503);
+    expect(openAiCalls).toEqual([]);
+  });
+
   test("reject an expired, tampered, or borrowed pass", async () => {
     const { openAiCalls } = stubNetwork();
     const { requestToken, passFor } = await loadRoutes();
@@ -183,18 +196,43 @@ describe("routes that spend OpenAI credit", () => {
     expect((await requestToken({ pass: await passFor(other), ip: other })).status).toBe(200);
   });
 
-  test("stop everyone after 300 tokens a day", async () => {
-    const { openAiCalls } = stubNetwork();
-    const { requestToken, passFor } = await loadRoutes();
+  const DAILY_LIMITS = [
+    { route: "requestToken", perNetwork: 400, perApp: 1_000 },
+    { route: "requestTranslate", perNetwork: 1_500, perApp: 5_000 },
+  ] as const;
 
-    for (let i = 0; i < 300; i += 1) {
-      const ip = `203.0.113.${Math.floor(i / 10)}`;
-      expect((await requestToken({ pass: await passFor(ip), ip })).status).toBe(200);
+  test.each(DAILY_LIMITS)("$route stops one network after $perNetwork calls a day", async ({ route, perNetwork }) => {
+    const { openAiCalls } = stubNetwork();
+    const routes = await loadRoutes();
+
+    for (let i = 0; i < perNetwork; i += 1) {
+      expect((await routes[route]({ pass: await routes.passFor() })).status).toBe(200);
+      vi.setSystemTime(Date.now() + 10_000);
+    }
+    expect((await routes[route]({ pass: await routes.passFor() })).status).toBe(429);
+    expect(openAiCalls).toHaveLength(perNetwork);
+  });
+
+  test.each(DAILY_LIMITS)("$route stops everyone after $perApp calls a day", async ({ route, perApp }) => {
+    const { openAiCalls } = stubNetwork();
+    const routes = await loadRoutes();
+
+    for (let i = 0; i < perApp; i += 1) {
+      const ip = `10.0.${Math.floor(i / 2_500)}.${Math.floor(i / 10) % 250}`;
+      expect((await routes[route]({ pass: await routes.passFor(ip), ip })).status).toBe(200);
       vi.setSystemTime(Date.now() + 5_000);
     }
     const ip = "192.0.2.1";
-    expect((await requestToken({ pass: await passFor(ip), ip })).status).toBe(429);
-    expect(openAiCalls).toHaveLength(300);
+    expect((await routes[route]({ pass: await routes.passFor(ip), ip })).status).toBe(429);
+    expect(openAiCalls).toHaveLength(perApp);
+  });
+
+  test("mint OpenAI secrets that expire within 30 seconds", async () => {
+    const { openAiBodies } = stubNetwork();
+    const { requestToken, passFor } = await loadRoutes();
+    await requestToken({ pass: await passFor() });
+
+    expect(openAiBodies[0]).toMatchObject({ expires_after: { seconds: 30 } });
   });
 });
 

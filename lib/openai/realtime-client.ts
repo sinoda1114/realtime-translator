@@ -5,6 +5,7 @@ import type {
   TranslationClientConnectInput,
 } from "@/types/translation";
 import type { RealtimeServerEvent } from "./realtime-types";
+import { refusalMessage } from "@/lib/api/guarded-post";
 import { logger } from "@/lib/logger";
 
 const SDP_ENDPOINT = "https://api.openai.com/v1/realtime/translations/calls";
@@ -189,7 +190,7 @@ export class RealtimeTranslationClient implements TranslationClient {
         return;
       }
       this.callbacks.onStateChange("connected");
-    } catch {
+    } catch (error: unknown) {
       // openConnection() may have partially set up a peer connection/data
       // channel before failing (e.g. the SDP fetch itself rejected) — clean
       // up whatever this attempt created instead of leaving it dangling.
@@ -202,7 +203,7 @@ export class RealtimeTranslationClient implements TranslationClient {
       logger.error("realtime.language_switch_failed", {});
       this.callbacks.onError({
         code: "REALTIME_API_ERROR",
-        message: "翻訳中にエラーが発生しました",
+        message: refusalMessage(error) ?? "翻訳中にエラーが発生しました",
       });
       this.callbacks.onStateChange("error");
     }

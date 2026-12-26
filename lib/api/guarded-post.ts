@@ -1,6 +1,7 @@
 import { clientEnv } from "@/lib/env";
 import { requestTurnstileToken } from "@/lib/security/turnstile-widget";
 
+const VERIFY_TIMEOUT_MS = 20_000;
 const VERIFICATION_FAILED_MESSAGE = "利用の確認が取れませんでした。もう一度お試しください";
 
 export class ApiRequestError extends Error {
@@ -15,6 +16,14 @@ export class ApiRequestError extends Error {
     this.code = code;
     this.userMessage = userMessage;
   }
+}
+
+/** The text to show when the server refused the request, where a retry cannot help. */
+export function refusalMessage(error: unknown): string | null {
+  const refused =
+    error instanceof ApiRequestError &&
+    (error.code === "RATE_LIMITED" || error.code === "VERIFICATION_FAILED" || error.code === "GUARD_UNAVAILABLE");
+  return refused ? error.userMessage : null;
 }
 
 async function post<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
@@ -44,7 +53,7 @@ async function obtainPass(): Promise<void> {
   } catch {
     throw new ApiRequestError(403, "VERIFICATION_FAILED", VERIFICATION_FAILED_MESSAGE);
   }
-  await post("/api/verify", { token });
+  await post("/api/verify", { token }, AbortSignal.timeout(VERIFY_TIMEOUT_MS));
 }
 
 let pendingPass: Promise<void> | null = null;

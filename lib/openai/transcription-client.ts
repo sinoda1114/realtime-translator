@@ -7,6 +7,7 @@ import type {
 } from "@/types/translation";
 import type { TranscriptionServerEvent } from "./realtime-types";
 import { TranscriptionCommitTracker } from "./commit-tracker";
+import { refusalMessage } from "@/lib/api/guarded-post";
 import { logger } from "@/lib/logger";
 
 const SDP_ENDPOINT = "https://api.openai.com/v1/realtime/calls";
@@ -235,8 +236,13 @@ export class RealtimeTranscriptionClient implements TranslationClient {
       }
       this.reconnectAttempt = 0;
       this.callbacks.onStateChange("connected");
-    } catch {
+    } catch (error: unknown) {
       if (this.isClosing) {
+        return;
+      }
+      const refusal = refusalMessage(error);
+      if (refusal) {
+        this.callbacks.onError({ code: "REALTIME_TOKEN_FAILED", message: refusal });
         return;
       }
       logger.warn("transcription.reconnect_attempt_failed", { attempt: String(this.reconnectAttempt) });

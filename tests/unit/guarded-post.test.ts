@@ -88,4 +88,62 @@ describe("guardedPost", () => {
     await expect(guardedPost("/api/translate", {})).rejects.toMatchObject({ code: "VERIFICATION_FAILED" });
     expect(calls).toEqual(["/api/translate", "/api/verify"]);
   });
+
+  test("gives up when the widget never answers, and can try again", async () => {
+    vi.useFakeTimers();
+    try {
+      stubServer();
+      window.turnstile = { render: () => "widget", remove: vi.fn() };
+      const { guardedPost } = await import("@/lib/api/guarded-post");
+
+      const outcome = expect(guardedPost("/api/translate", {})).rejects.toMatchObject({ code: "VERIFICATION_FAILED" });
+      await vi.advanceTimersByTimeAsync(90_000);
+      await outcome;
+      expect(document.body.children).toHaveLength(0);
+
+      stubTurnstile("pass");
+      expect(await guardedPost("/api/translate", {})).toEqual({ data: "ok" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("gives up when the Turnstile script never loads", async () => {
+    vi.useFakeTimers();
+    try {
+      stubServer();
+      const { guardedPost } = await import("@/lib/api/guarded-post");
+
+      const outcome = expect(guardedPost("/api/translate", {})).rejects.toMatchObject({ code: "VERIFICATION_FAILED" });
+      await vi.advanceTimersByTimeAsync(15_000);
+      await outcome;
+      expect(document.head.querySelector("script")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("does not resend a request that was cancelled while verifying", async () => {
+    const calls = stubServer();
+    const cancel = new AbortController();
+    window.turnstile = {
+      render: (_slot, options) => {
+        cancel.abort();
+        queueMicrotask(() => options.callback("token"));
+        return "widget";
+      },
+      remove: vi.fn(),
+    };
+    vi.stubGlobal(
+      "fetch",
+      ((inner) => async (input: string, init?: RequestInit) => {
+        init?.signal?.throwIfAborted();
+        return inner(input as never);
+      })(globalThis.fetch as (input: string) => Promise<Response>),
+    );
+    const { guardedPost } = await import("@/lib/api/guarded-post");
+
+    await expect(guardedPost("/api/translate", {}, cancel.signal)).rejects.toThrow();
+    expect(calls).toEqual(["/api/translate", "/api/verify"]);
+  });
 });
