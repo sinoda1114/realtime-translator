@@ -32,7 +32,7 @@ function stubNetwork(options: { human?: boolean; storeDown?: boolean; storeHangs
     if (url === SITEVERIFY) {
       return Response.json({ success: options.human ?? true });
     }
-    if (url.startsWith(STORE)) {
+    if (new URL(url).origin === STORE) {
       if (options.storeDown) {
         throw new TypeError("fetch failed");
       }
