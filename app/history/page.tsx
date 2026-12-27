@@ -21,7 +21,9 @@ export default function HistoryPage() {
       return;
     }
     try {
-      const response = await fetch(`/api/conversations?deviceId=${encodeURIComponent(deviceId)}`);
+      const response = await fetch("/api/conversations", {
+        headers: { "x-device-id": deviceId },
+      });
       const body = await response.json();
       if (!body.success) {
         throw new Error();
@@ -29,11 +31,11 @@ export default function HistoryPage() {
       setConversations(body.data);
       setError(null);
     } catch {
-      setError(t(settings.uiLanguage, "履歴を取得できませんでした"));
+      setError("履歴を取得できませんでした");
     } finally {
       setIsLoading(false);
     }
-  }, [deviceId, settings.uiLanguage]);
+  }, [deviceId]);
 
   useEffect(() => {
     // Async data fetch on mount; setState happens after an awaited network call,
@@ -62,9 +64,10 @@ export default function HistoryPage() {
         if (!body.success) {
           throw new Error();
         }
+        setError(null);
         setConversations((current) => current?.filter((c) => c.id !== conversationId) ?? null);
       } catch {
-        setError(t(settings.uiLanguage, "削除に失敗しました"));
+        setError("削除に失敗しました");
       }
     },
     [deviceId, settings.uiLanguage],
@@ -72,17 +75,19 @@ export default function HistoryPage() {
 
   return (
     <AppShell title="履歴" uiLanguage={settings.uiLanguage}>
-      {error && <ErrorMessage message={error} />}
+      {error && <ErrorMessage message={t(settings.uiLanguage, error)} />}
       {isLoading ? (
         <div className="p-4 text-center text-[length:var(--text-sm)] text-[var(--color-muted)]">
           {t(settings.uiLanguage, "読み込み中...")}
         </div>
       ) : (
-        <ConversationList
-          conversations={conversations ?? []}
-          uiLanguage={settings.uiLanguage}
-          onDelete={handleDelete}
-        />
+        conversations && (
+          <ConversationList
+            conversations={conversations}
+            uiLanguage={settings.uiLanguage}
+            onDelete={handleDelete}
+          />
+        )
       )}
     </AppShell>
   );

@@ -235,6 +235,16 @@ describe("RealtimeTranscriptionClient", () => {
       return internal;
     }
 
+    test("a commit cut off by the drop settles at once, before the next connection answers", async () => {
+      const client = new RealtimeTranscriptionClient(createCallbacks());
+      attachOpenDataChannel(client);
+      const commit = client.commitUtterance!();
+
+      (client as unknown as { scheduleReconnect: () => void }).scheduleReconnect();
+
+      await expect(commit).resolves.toEqual({ transcript: "", source: "fallback" });
+    });
+
     test("gives up immediately when no refreshClientSecret was provided", () => {
       const callbacks = createCallbacks();
       const client = new RealtimeTranscriptionClient(callbacks);

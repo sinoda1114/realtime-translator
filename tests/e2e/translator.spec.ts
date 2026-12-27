@@ -112,7 +112,9 @@ test("finalizes and saves an utterance after real silence is detected", async ({
   expect(deviceId).toBeTruthy();
 
   await expect(async () => {
-    const response = await page.request.get(`${baseURL}/api/conversations?deviceId=${deviceId}`);
+    const response = await page.request.get(`${baseURL}/api/conversations`, {
+      headers: { "x-device-id": deviceId! },
+    });
     const body = await response.json();
     expect(body.success).toBe(true);
     expect(body.data.length).toBeGreaterThan(0);
@@ -148,4 +150,28 @@ test("hides the original text when toggled, keeping the translation visible", as
 
   await expect(sourceTexts.first()).toBeHidden();
   await expect(translatedTexts.first()).toBeVisible();
+});
+
+test("earlier exchanges stay reachable by scrolling", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "realtime-translator:settings",
+      JSON.stringify({ fontSize: "extra-large", viewMode: "shared" }),
+    );
+  });
+  await page.setViewportSize({ width: 360, height: 420 });
+  await stubMicrophoneTone(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "翻訳を開始" }).click();
+
+  const firstExchange = page.getByText("今日は横浜に行きます。").first();
+  const secondExchange = page.getByText("Nice to meet you.").first();
+  await expect(secondExchange).toBeVisible({ timeout: 15_000 });
+  await expect(firstExchange).not.toBeInViewport();
+
+  await page.mouse.move(180, 300);
+  await expect(async () => {
+    await page.mouse.wheel(0, -2_000);
+    await expect(firstExchange).toBeInViewport({ timeout: 300 });
+  }).toPass({ timeout: 5_000 });
 });

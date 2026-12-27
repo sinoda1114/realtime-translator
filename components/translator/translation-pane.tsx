@@ -78,13 +78,36 @@ export function TranslationPane({
     >
       <div
         ref={scrollRef}
-        className="flex min-h-0 flex-1 flex-col justify-end gap-4 overflow-y-auto"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto"
       >
-        {completedUtterances.map((utterance) => (
-          <div key={utterance.id}>
+        {/* mt-auto, not justify-end: content that overflows a justify-end
+            container cannot be scrolled back to. */}
+        <div className="mt-auto flex flex-col gap-4">
+          {completedUtterances.map((utterance) => (
+            <div key={utterance.id}>
+              {showSourceText && (
+                <div className="font-bold leading-[1.25]" style={{ fontSize: subtitleSize }}>
+                  {utterance.sourceText}
+                </div>
+              )}
+              <div
+                className={`leading-[1.3] ${
+                  showSourceText ? "mt-3 text-[var(--color-ink-2)]" : "font-bold"
+                }`}
+                style={{ fontSize: subtitleSize }}
+              >
+                {utterance.translatedText}
+              </div>
+            </div>
+          ))}
+          <div>
             {showSourceText && (
               <div className="font-bold leading-[1.25]" style={{ fontSize: subtitleSize }}>
-                {utterance.sourceText}
+                <TranscriptText
+                  text={sourceText}
+                  isSpeaking={isSpeaking}
+                  emptyPlaceholder={sourcePlaceholder(sourceLanguage)}
+                />
               </div>
             )}
             <div
@@ -93,31 +116,12 @@ export function TranslationPane({
               }`}
               style={{ fontSize: subtitleSize }}
             >
-              {utterance.translatedText}
-            </div>
-          </div>
-        ))}
-        <div>
-          {showSourceText && (
-            <div className="font-bold leading-[1.25]" style={{ fontSize: subtitleSize }}>
               <TranscriptText
-                text={sourceText}
+                text={translatedText}
                 isSpeaking={isSpeaking}
-                emptyPlaceholder={sourcePlaceholder(sourceLanguage)}
+                emptyPlaceholder={translatedPlaceholder(sourceLanguage)}
               />
             </div>
-          )}
-          <div
-            className={`leading-[1.3] ${
-              showSourceText ? "mt-3 text-[var(--color-ink-2)]" : "font-bold"
-            }`}
-            style={{ fontSize: subtitleSize }}
-          >
-            <TranscriptText
-              text={translatedText}
-              isSpeaking={isSpeaking}
-              emptyPlaceholder={translatedPlaceholder(sourceLanguage)}
-            />
           </div>
         </div>
       </div>

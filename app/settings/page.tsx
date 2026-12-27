@@ -38,6 +38,7 @@ export default function SettingsPage() {
       setError(null);
     } catch {
       setError(t(settings.uiLanguage, "削除に失敗しました"));
+      setNotice(null);
     }
   };
 

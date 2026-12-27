@@ -69,3 +69,12 @@ test("lists a saved conversation, opens its detail, and deletes it", async ({
   await expect(page).toHaveURL(/\/history$/);
   await expect(page.getByText("まだ会話履歴がありません")).toBeVisible();
 });
+
+test("a failed load shows the error, not an empty history", async ({ page }) => {
+  await page.route("**/api/conversations", (route) => route.fulfill({ status: 503, json: { success: false } }));
+
+  await page.goto("/history");
+
+  await expect(page.getByText("履歴を取得できませんでした")).toBeVisible();
+  await expect(page.getByText("まだ会話履歴がありません")).toHaveCount(0);
+});

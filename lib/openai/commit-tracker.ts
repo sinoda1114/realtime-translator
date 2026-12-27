@@ -38,14 +38,11 @@ const DEFAULT_COMMIT_TIMEOUT_MS = 5_000;
 // completed is stashed and applied once a pending commit is acknowledged
 // with that item_id.
 //
-// Caller contract: noteCommitted() acknowledges the OLDEST not-yet-
-// acknowledged pending entry, i.e. it assumes committed acks arrive in the
-// same order commit() was called. This app's caller (the v2 finalize flow)
-// always awaits one commitUtterance() call to resolve before the next
-// utterance can start a new one, so commits are inherently serialized and
-// this holds. If a future caller ever fires commit() concurrently for
-// multiple in-flight utterances, this ordering assumption would need an
-// explicit request/ack id instead of FIFO position.
+// noteCommitted() and noteCommitRejected() settle the OLDEST not-yet-
+// acknowledged pending entry. Commits can overlap, so this relies on the
+// server answering every commit, in order, with an ack or a rejection.
+// Commits left unanswered by a dropped connection must be settled with
+// settlePending() before the next connection starts answering.
 export class TranscriptionCommitTracker {
   private readonly textByItemId = new Map<string, string>();
   private currentItemId: string | null = null;
@@ -106,6 +103,15 @@ export class TranscriptionCommitTracker {
     this.resolveIfStashed(entry);
   }
 
+  /** Settles the oldest unacknowledged commit after the server refused it
+   * (empty buffer). Left pending, it would take the ack of the next commit. */
+  noteCommitRejected(): void {
+    const entry = this.pending.find((candidate) => !candidate.acknowledged);
+    if (entry) {
+      this.resolveWithFallback(entry);
+    }
+  }
+
   /** Resolves the pending commit acknowledged with this exact item_id. A
    * commit that's only guessed (not yet acknowledged) is never matched, so
    * a completed event can't resolve the wrong pending commit just because
@@ -125,15 +131,17 @@ export class TranscriptionCommitTracker {
     entry.resolve({ transcript, source: "completed" });
   }
 
-  /** Resolves every pending commit with its accumulated text — used on
-   * close so no caller is left awaiting a commit forever. */
-  flushAll(): void {
-    const snapshot = [...this.pending];
-    this.pending.length = 0;
-    for (const entry of snapshot) {
-      this.clearTimeoutFn(entry.timeoutHandle);
-      entry.resolve({ transcript: entry.fallbackText, source: "fallback" });
+  /** Resolves every pending commit with its accumulated text. */
+  settlePending(): void {
+    for (const entry of [...this.pending]) {
+      this.resolveWithFallback(entry);
     }
+  }
+
+  /** Settles pending commits and forgets all text — used on close so no
+   * caller is left awaiting a commit forever. */
+  flushAll(): void {
+    this.settlePending();
     this.textByItemId.clear();
     this.stashedCompletions.clear();
   }
@@ -162,6 +170,12 @@ export class TranscriptionCommitTracker {
     this.clearTimeoutFn(entry.timeoutHandle);
     this.removePending(entry);
     entry.resolve({ transcript: stashed, source: "completed" });
+  }
+
+  private resolveWithFallback(entry: PendingCommit): void {
+    this.clearTimeoutFn(entry.timeoutHandle);
+    this.removePending(entry);
+    entry.resolve({ transcript: entry.fallbackText, source: "fallback" });
   }
 
   private removePending(entry: PendingCommit): void {

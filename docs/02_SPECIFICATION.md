@@ -533,13 +533,15 @@ POST /api/conversations/{id}/utterances
 ### 10.4 履歴一覧
 
 ```http
-GET /api/conversations?deviceId={uuid}
+GET /api/conversations
+x-device-id: {uuid}
 ```
 
 ### 10.5 履歴詳細
 
 ```http
-GET /api/conversations/{id}?deviceId={uuid}
+GET /api/conversations/{id}
+x-device-id: {uuid}
 ```
 
 ### 10.6 履歴削除

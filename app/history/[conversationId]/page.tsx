@@ -29,9 +29,9 @@ export default function HistoryDetailPage({ params }: HistoryDetailPageProps) {
     let cancelled = false;
     void (async () => {
       try {
-        const response = await fetch(
-          `/api/conversations/${conversationId}?deviceId=${encodeURIComponent(deviceId)}`,
-        );
+        const response = await fetch(`/api/conversations/${conversationId}`, {
+          headers: { "x-device-id": deviceId },
+        });
         const body = await response.json();
         if (!body.success) {
           throw new Error();
@@ -41,14 +41,14 @@ export default function HistoryDetailPage({ params }: HistoryDetailPageProps) {
         }
       } catch {
         if (!cancelled) {
-          setError(t(settings.uiLanguage, "会話が見つかりませんでした"));
+          setError("会話が見つかりませんでした");
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [conversationId, deviceId, settings.uiLanguage]);
+  }, [conversationId, deviceId]);
 
   const handleDelete = useCallback(async () => {
     if (!deviceId) {
@@ -71,13 +71,13 @@ export default function HistoryDetailPage({ params }: HistoryDetailPageProps) {
       }
       router.push("/history");
     } catch {
-      setError(t(settings.uiLanguage, "削除に失敗しました"));
+      setError("削除に失敗しました");
     }
   }, [conversationId, deviceId, router, settings.uiLanguage]);
 
   return (
     <AppShell title="会話詳細" uiLanguage={settings.uiLanguage}>
-      {error && <ErrorMessage message={error} />}
+      {error && <ErrorMessage message={t(settings.uiLanguage, error)} />}
       {conversation && (
         <>
           <UtteranceList utterances={conversation.utterances} uiLanguage={settings.uiLanguage} />
