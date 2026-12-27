@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiRequestError, guardedPost } from "@/lib/api/guarded-post";
+import { ApiRequestError, guardedPost, refusalMessage } from "@/lib/api/guarded-post";
 import { getTargetLanguage } from "@/lib/translation/direction";
 import { formatAutoDetectNotice, t } from "@/lib/i18n/translate";
 import { appendCompletedUtterance } from "@/lib/translation/completed-utterances";
@@ -291,6 +291,7 @@ export function useTranslationSession(
   // commit -> translate -> display/save sequence. Fire-and-forget from the
   // dispatcher below so a new utterance can start streaming immediately
   // while the previous one's translation is still in flight.
+  const endWithErrorRef = useRef<(error: { message: string }) => void>(() => {});
   const handleFinalizeV2 = useCallback(async () => {
     const client = clientRef.current;
     if (!client?.commitUtterance) {
@@ -320,6 +321,14 @@ export function useTranslationSession(
           targetLanguage: targetLang,
           deviceId: deviceIdRef.current ?? "",
           signal,
+        }).catch((error: unknown) => {
+          // Every later utterance would be refused too, so don't keep the
+          // microphone and the paid transcription connection open.
+          const refusal = refusalMessage(error instanceof Error ? error.cause : null);
+          if (refusal && clientRef.current === client) {
+            endWithErrorRef.current({ message: refusal });
+          }
+          throw error;
         }),
       getSourceLanguage: () => sourceLanguageRef.current,
       appendCompleted: (utterance) =>
@@ -586,6 +595,8 @@ export function useTranslationSession(
         void teardown();
       },
     };
+
+    endWithErrorRef.current = callbacks.onError;
 
     const client = useMockClient
       ? new MockTranslationClient(callbacks)
