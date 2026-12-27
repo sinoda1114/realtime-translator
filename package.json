@@ -20,6 +20,8 @@
     "@heroui/react": "3.2.9",
     "@heroui/styles": "3.2.9",
     "@libsql/client": "0.17.4",
+    "@upstash/ratelimit": "2.2.4",
+    "@upstash/redis": "1.41.1",
     "drizzle-orm": "0.45.2",
     "next": "16.4.5",
     "react": "19.3.1",

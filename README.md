@@ -36,6 +36,9 @@ pnpm dev
 | `NEXT_PUBLIC_APP_NAME` | 任意 | 表示名 |
 | `NEXT_PUBLIC_ENABLE_MOCK_TRANSLATION` | 任意 | `true`でモック固定（既定値） |
 | `DEVICE_ID_HASH_SALT` | 任意 | 匿名端末IDのハッシュ化に使うsalt |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | 本番で必須 | Turnstile のサイトキー。ビルド時に画面へ埋め込む |
+| `TURNSTILE_SECRET_KEY` | 本番で必須 | 同じウィジェットのシークレットキー |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | 本番で必須 | 回数制限に使う Upstash Redis の接続先（Vercel の Upstash 連携が登録する） |
 
 `OPENAI_API_KEY` は絶対にクライアントへ返しません（Route Handler内でのみ使用し、ブラウザには短命のクライアントシークレットのみを渡します）。
 
@@ -69,9 +72,13 @@ pnpm check       # lint + typecheck + test + build
 
 `main` ブランチへのマージでProductionに、feature ブランチのpushでPreviewに自動デプロイされます。Vercelダッシュボードで環境変数（上記表）を Production / Preview / Development すべてに登録してください。
 
+OpenAI を呼ぶ API（`/api/realtime/token` と `/api/translate`）は、Turnstile の確認と回数制限を必ず通します。`TURNSTILE_SECRET_KEY`・`KV_REST_API_URL`・`KV_REST_API_TOKEN` のどれかが無いと 503 で止まるので、**マージの前に登録**してください。公開 URL のドメインは、Turnstile ウィジェットの許可ホスト名にも追加します。`next dev` ではこの確認を省きます。
+
+回数制限は実行回数だけを数えます。接続中の時間や料金は制限しないので、OpenAI のプロジェクト側でも利用額の上限を設定してください。
+
 ## 既知の制約
 
 - 自動言語判定は**補助機能**です。誤判定の可能性があるため、常に手動の言語切り替えボタンが利用できます。
 - 生の音声データは一切保存しません（DB・Vercelいずれにも保存対象外）。保存されるのは確定済みの原文・翻訳テキストのみです。
-- レート制限はプロセス内メモリによる簡易実装です。Vercelのサーバーレス環境ではインスタンスごとに独立するため、厳密な制限ではなく最低限の誤操作防止として機能します。
+- 履歴 API のレート制限はプロセス内メモリによる簡易実装です。インスタンスごとに独立するため、最低限の誤操作防止として機能します。
 - OpenAI APIキー未設定時は全機能をモックモードで確認できますが、実際の翻訳精度・レイテンシは実キー設定後の実機確認が必要です。

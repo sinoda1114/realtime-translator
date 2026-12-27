@@ -26,3 +26,33 @@ export function getClientKey(request: NextRequest): string {
 
   return "local";
 }
+
+const HEXTET = /^[0-9a-f]{1,4}$/;
+
+/**
+ * Groups a client IP into the unit one visitor controls: the address itself for
+ * IPv4, the /64 for IPv6 (a single host can use any address in its /64).
+ */
+export function getClientNetwork(request: NextRequest): string {
+  const ip = getClientKey(request);
+  if (!ip.includes(":")) {
+    return ip;
+  }
+  const address = ip.split("%")[0].toLowerCase();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address);
+  if (mapped) {
+    return mapped[1];
+  }
+  const [head, tail, ...extra] = address.split("::");
+  const headParts = head ? head.split(":") : [];
+  const tailParts = tail ? tail.split(":") : [];
+  const missing = 8 - headParts.length - tailParts.length;
+  if (extra.length > 0 || missing < 0 || (tail === undefined && missing !== 0)) {
+    return address;
+  }
+  const prefix = [...headParts, ...Array<string>(missing).fill("0"), ...tailParts].slice(0, 4);
+  if (!prefix.every((part) => HEXTET.test(part))) {
+    return address;
+  }
+  return `${prefix.map((part) => parseInt(part, 16).toString(16)).join(":")}::/64`;
+}

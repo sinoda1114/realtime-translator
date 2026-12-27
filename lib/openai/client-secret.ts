@@ -4,7 +4,9 @@ import type { RealtimeClientSecretCreateResponse } from "./realtime-types";
 const CLIENT_SECRET_ENDPOINT = "https://api.openai.com/v1/realtime/translations/client_secrets";
 const TRANSLATE_MODEL = "gpt-realtime-translate";
 const TRANSCRIPTION_MODEL = "gpt-realtime-whisper";
-const CLIENT_SECRET_TTL_SECONDS = 600;
+// A secret opens any number of sessions until it expires, so a long lifetime
+// would bypass the per-token rate limits. The client connects right away.
+const CLIENT_SECRET_TTL_SECONDS = 30;
 
 export interface CreateTranslationClientSecretInput {
   targetLanguage: "ja" | "en";
