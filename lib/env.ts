@@ -17,8 +17,9 @@ const serverEnvSchema = z.object({
   KV_REST_API_TOKEN: optionalString(),
   // Text model used by the v2 translation engine's server-side /api/translate
   // call. Model naming shifts frequently — verify this id is still current
-  // against OpenAI's docs before relying on it in production.
-  OPENAI_TRANSLATE_TEXT_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default("gpt-5-nano")),
+  // against OpenAI's docs before relying on it in production. An override must
+  // support reasoning effort "none" (see translate-text.ts).
+  OPENAI_TRANSLATE_TEXT_MODEL: z.preprocess(emptyToUndefined, z.string().min(1).default("gpt-6-luna")),
 });
 
 const clientEnvSchema = z.object({

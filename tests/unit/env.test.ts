@@ -69,7 +69,7 @@ describe("serverEnv", () => {
     vi.resetModules();
     const { serverEnv } = await import("@/lib/env");
 
-    expect(serverEnv.OPENAI_TRANSLATE_TEXT_MODEL).toBe("gpt-5-nano");
+    expect(serverEnv.OPENAI_TRANSLATE_TEXT_MODEL).toBe("gpt-6-luna");
   });
 
   test("defaults OPENAI_TRANSLATE_TEXT_MODEL when set to an empty string", async () => {
@@ -78,7 +78,7 @@ describe("serverEnv", () => {
     vi.resetModules();
     const { serverEnv } = await import("@/lib/env");
 
-    expect(serverEnv.OPENAI_TRANSLATE_TEXT_MODEL).toBe("gpt-5-nano");
+    expect(serverEnv.OPENAI_TRANSLATE_TEXT_MODEL).toBe("gpt-6-luna");
   });
 
   test("respects an explicit OPENAI_TRANSLATE_TEXT_MODEL override", async () => {
