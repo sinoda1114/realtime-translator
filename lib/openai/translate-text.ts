@@ -11,6 +11,7 @@ export interface TranslateTextInput {
 }
 
 interface OpenAiResponsesResult {
+  status?: string;
   output_text?: string;
   output?: Array<{ content?: Array<{ type: string; text?: string }> }>;
 }
@@ -40,9 +41,9 @@ export async function translateText(input: TranslateTextInput): Promise<string> 
     },
     body: JSON.stringify({
       model: serverEnv.OPENAI_TRANSLATE_TEXT_MODEL,
-      // No `temperature` — gpt-5-nano and other reasoning-family models
-      // reject/ignore sampling params like temperature; only pass params
-      // that are safe across the whole gpt-5 family.
+      // No `temperature`: reasoning models reject or ignore sampling params.
+      // Reasoning is off because it adds delay and uses up max_output_tokens.
+      reasoning: { effort: "none" },
       max_output_tokens: 1000,
       instructions:
         `You are a translation engine. Translate the user's ${LANGUAGE_NAME[input.sourceLanguage]} ` +
@@ -58,6 +59,9 @@ export async function translateText(input: TranslateTextInput): Promise<string> 
   }
 
   const result = (await response.json()) as OpenAiResponsesResult;
+  if (result.status === "incomplete") {
+    throw new Error("OpenAI translate response was cut off");
+  }
   const translated = extractOutputText(result).trim();
   if (!translated) {
     throw new Error("OpenAI translate response contained no text");
